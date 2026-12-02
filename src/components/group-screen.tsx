@@ -51,6 +51,50 @@ function lastGoalId(goals: Goal[], playerId: string): string | null {
   return null;
 }
 
+type PodiumPlace = 1 | 2 | 3;
+
+function podiumPlace(index: number, goals: number): PodiumPlace | null {
+  if (goals <= 0 || index > 2) return null;
+  return (index + 1) as PodiumPlace;
+}
+
+function RankMedal({ place }: { place: PodiumPlace }) {
+  if (place === 1) {
+    return (
+      <span className="grid size-6 place-items-center" title="Artilheiro" aria-label="1º lugar">
+        <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+          <path
+            fill="#E2B13C"
+            d="M5 7.5 8.2 10 12 5l3.8 5L19 7.5 17.5 14H6.5L5 7.5Z"
+          />
+          <rect x="7" y="14" width="10" height="2.2" rx="0.8" fill="#E2B13C" />
+          <rect x="8.2" y="16.8" width="7.6" height="2.4" rx="1" fill="#C9952A" />
+        </svg>
+      </span>
+    );
+  }
+  const fill = place === 2 ? "#A8B2BC" : "#C47A3A";
+  const label = place === 2 ? "2º lugar" : "3º lugar";
+  return (
+    <span className="grid size-6 place-items-center" title={label} aria-label={label}>
+      <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+        <circle cx="12" cy="13" r="7" fill={fill} />
+        <circle cx="12" cy="13" r="4.6" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.4" />
+        <text
+          x="12"
+          y="15.2"
+          textAnchor="middle"
+          fontSize="7.5"
+          fontWeight="700"
+          fill="rgba(20,24,28,0.72)"
+        >
+          {place}
+        </text>
+      </svg>
+    </span>
+  );
+}
+
 function MatchScoreboard({
   people,
   goals,
@@ -75,6 +119,10 @@ function MatchScoreboard({
     const delta = (counts.get(right.id) ?? 0) - (counts.get(left.id) ?? 0);
     return delta !== 0 ? delta : left.name.localeCompare(right.name, "pt");
   });
+  const podiumIds = rows
+    .filter((person) => (counts.get(person.id) ?? 0) > 0)
+    .slice(0, 3)
+    .map((person) => person.id);
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card">
@@ -92,9 +140,13 @@ function MatchScoreboard({
           {rows.map((person) => {
             const count = counts.get(person.id) ?? 0;
             const undoId = lastGoalId(goals, person.id);
+            const place = podiumPlace(podiumIds.indexOf(person.id), count);
             return (
               <li key={person.id} className="flex items-center gap-2 border-t border-border px-2 py-1.5">
-                <span className="min-w-0 flex-1 truncate px-2 text-base">{person.name}</span>
+                <span className="grid w-7 shrink-0 place-items-center">
+                  {place ? <RankMedal place={place} /> : <span className="size-5" aria-hidden />}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-base">{person.name}</span>
                 {canEdit && undoId ? (
                   <button
                     type="button"
@@ -519,6 +571,7 @@ export function GroupScreen({
   const [hojeTab, setHojeTab] = useState<"lista" | "jogo" | "gols" | "colete">("lista");
   const [antesTab, setAntesTab] = useState<"pessoas" | "times">("pessoas");
   const [openRank, setOpenRank] = useState<string | null>(null);
+  const rankingPodiumIds = group.ranking.filter((row) => row.goals > 0).slice(0, 3).map((row) => row.id);
   const [partidaResult, setPartidaResult] = useState<PitchResult | null>(null);
   const resultsCount = useRef(group.pitch?.results.length ?? 0);
   const full = group.match.inside.length >= group.maxPlayers;
@@ -1078,15 +1131,22 @@ export function GroupScreen({
           <ol className="overflow-hidden rounded-xl border border-border bg-card">
             {group.ranking.map((row, index) => {
               const open = openRank === row.id;
+              const place = podiumPlace(rankingPodiumIds.indexOf(row.id), row.goals);
               return (
                 <li key={row.id} className="border-b border-border last:border-b-0">
                   <button
                     type="button"
-                    className="grid min-h-14 w-full grid-cols-[1.5rem_1fr_auto] items-center gap-3 px-4 text-left"
+                    className="grid min-h-14 w-full grid-cols-[1.75rem_1fr_auto] items-center gap-3 px-4 text-left"
                     onClick={() => setOpenRank(open ? null : row.id)}
                     aria-expanded={open}
                   >
-                    <span className="tabular-nums text-muted-foreground">{index + 1}</span>
+                    <span className="grid place-items-center">
+                      {place ? (
+                        <RankMedal place={place} />
+                      ) : (
+                        <span className="tabular-nums text-muted-foreground">{index + 1}</span>
+                      )}
+                    </span>
                     <span className="truncate">{row.name}</span>
                     <span className="text-sm text-muted-foreground">
                       {row.goals} gols · {row.presences} jogos
