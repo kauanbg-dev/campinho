@@ -493,12 +493,20 @@ export function applyRemoveGoal(group: GroupView, goalId: string): Step {
   };
 }
 
-export function applyClose(group: GroupView): Step {
+export function applyClose(group: GroupView, wins?: number[]): Step {
   if (!group.you) {
     return { group, error: "Entra no campinho com o seu nome para encerrar o jogo." };
   }
   const playedOn = group.match.playedOn;
   const nextDate = nextMatchDate(group.weekday, playedOn, playedOn);
+  const teamCount = group.draw?.teams.length ?? 0;
+  const dayWins =
+    teamCount >= 2
+      ? Array.from({ length: teamCount }, (_, index) => {
+          const value = wins?.[index] ?? 0;
+          return Number.isInteger(value) && value >= 0 ? value : 0;
+        })
+      : undefined;
   return {
     group: {
       ...group,
@@ -509,7 +517,7 @@ export function applyClose(group: GroupView): Step {
           scorers: group.match.goals.map((goal) => goal.playerName),
           squads: group.draw?.teams ?? [],
           goals: group.match.goals,
-          wins: group.pitch?.wins,
+          wins: dayWins,
         }),
         ...group.history,
       ].slice(0, 8),

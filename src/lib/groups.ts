@@ -45,6 +45,18 @@ function asNumber(value: unknown): number {
   return Number(value);
 }
 
+/** pg/PGlite devolvem Date; String(date) quebra no SQL — precisa de ISO. */
+function asIsoTimestamp(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  const raw = String(value).trim();
+  if (raw === "") return null;
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? raw : new Date(ms).toISOString();
+}
+
 async function findGroup(query: Query, code: string): Promise<GroupRow | null> {
   const rows = await query(
     "select id, code, name, place, weekday, kickoff, max_players, line_size, team_count, owner_id, colors from groups where code = $1",
@@ -719,12 +731,33 @@ export async function removeGoal(code: string, token: string, goalId: string): P
   });
 }
 
-export async function closeMatch(code: string, token: string): Promise<GroupView> {
+export async function closeMatch(code: string, token: string, wins: number[] = []): Promise<GroupView> {
   return tx(async (query) => {
     const group = await findGroup(query, code);
     if (!group) throw new PeladaError(404, "Não achei campinho com esse código.");
     await requireMember(query, group.id, token);
     const match = await openMatch(query, group);
+    const teamRows = await query(
+      "select distinct team from assignments where match_id = $1 order by team asc",
+      [match.id],
+    );
+    const teamCount = teamRows.length;
+    if (teamCount >= 2) {
+      const dayWins =
+        wins.length === teamCount ? wins : Array.from({ length: teamCount }, () => 0);
+      await query("delete from partidas where match_id = $1", [match.id]);
+      for (let team = 0; team < dayWins.length; team += 1) {
+        const count = Math.max(0, Math.min(30, Math.floor(dayWins[team] ?? 0)));
+        const opponent = team === 0 ? 2 : 1;
+        for (let index = 0; index < count; index += 1) {
+          await query(
+            `insert into partidas (id, match_id, home_team, away_team, home_goals, away_goals, winner)
+             values ($1, $2, $3, $4, 1, 0, $5)`,
+            [newId(), match.id, team + 1, opponent, team + 1],
+          );
+        }
+      }
+    }
     const closed = await query(
       "update matches set status = 'closed' where id = $1 and status = 'open' returning id",
       [match.id],
@@ -868,10 +901,11 @@ async function liveGoalsForPair(
   homeIds: Set<string>,
   awayIds: Set<string>,
 ): Promise<{ home: number; away: number }> {
-  if (!startedAt) return { home: 0, away: 0 };
+  const since = asIsoTimestamp(startedAt);
+  if (!since) return { home: 0, away: 0 };
   const rows = await query(
-    "select player_id from goals where match_id = $1 and created_at >= $2",
-    [matchId, startedAt],
+    "select player_id from goals where match_id = $1 and created_at >= $2::timestamptz",
+    [matchId, since],
   );
   return liveScore(
     rows.map((row) => ({ playerId: String(row.player_id) })),
@@ -900,7 +934,7 @@ export async function setPitch(code: string, token: string, home: number, away: 
     }
     const match = await openMatch(query, group);
     const started = await query("select pitch_started_at from matches where id = $1", [match.id]);
-    const startedAt = started[0]?.pitch_started_at ? String(started[0].pitch_started_at) : null;
+    const startedAt = asIsoTimestamp(started[0]?.pitch_started_at);
     if (
       view.pitch &&
       (view.pitch.home !== home || view.pitch.away !== away) &&
@@ -943,7 +977,7 @@ export async function endPartida(code: string, token: string): Promise<GroupView
     }
     const match = await openMatch(query, group);
     const started = await query("select pitch_started_at from matches where id = $1", [match.id]);
-    const startedAt = started[0]?.pitch_started_at ? String(started[0].pitch_started_at) : null;
+    const startedAt = asIsoTimestamp(started[0]?.pitch_started_at);
     const homeIds = new Set(view.draw.teams[view.pitch.home]?.players.map((person) => person.id) ?? []);
     const awayIds = new Set(view.draw.teams[view.pitch.away]?.players.map((person) => person.id) ?? []);
     const score = await liveGoalsForPair(query, match.id, startedAt, homeIds, awayIds);

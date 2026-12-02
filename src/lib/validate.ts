@@ -118,6 +118,23 @@ export function cleanTeamSlot(value: unknown): number {
   return slot;
 }
 
+export function cleanDayWins(value: unknown, teamCount: number): number[] {
+  if (teamCount < 2) return [];
+  if (value === undefined || value === null) {
+    return Array.from({ length: teamCount }, () => 0);
+  }
+  if (!Array.isArray(value) || value.length !== teamCount) {
+    throw new PeladaError(400, "Diz quantas partidas cada time ganhou.");
+  }
+  return value.map((item) => {
+    const wins = typeof item === "number" ? item : Number(item);
+    if (!Number.isInteger(wins) || wins < 0 || wins > 30) {
+      throw new PeladaError(400, "As vitórias de cada time ficam entre 0 e 30.");
+    }
+    return wins;
+  });
+}
+
 export function cleanStatus(value: unknown): "in" | "out" {
   if (value !== "in" && value !== "out") {
     throw new PeladaError(400, "Diz se você vai ou não.");

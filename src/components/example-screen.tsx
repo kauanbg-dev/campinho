@@ -7,9 +7,7 @@ import {
   applyClose,
   applyColors,
   applyDraw,
-  applyEndPartida,
   applyGoal,
-  applyPitch,
   applyKeeper,
   applyLineSize,
   applyMaxPlayers,
@@ -43,7 +41,7 @@ export function ExampleScreen() {
       onJoin={() => take({ group, error: "No exemplo você já está na lista, como Caio." })}
       onGoal={(playerId) => take(applyGoal(group, playerId))}
       onRemoveGoal={(goalId) => take(applyRemoveGoal(group, goalId))}
-      onClose={() => take(applyClose(group))}
+      onClose={(wins) => take(applyClose(group, wins))}
       onDraw={() => take(applyDraw(group))}
       onLineSize={(lineSize) => take(applyLineSize(group, lineSize))}
       onMaxPlayers={(maxPlayers) => take(applyMaxPlayers(group, maxPlayers))}
@@ -53,8 +51,6 @@ export function ExampleScreen() {
       onAddNames={(names) => take(applyAddNames(group, names))}
       onRename={(playerId, playerName) => take(applyRename(group, playerId, playerName))}
       onRemovePlayer={(playerId) => take(applyRemovePlayer(group, playerId))}
-      onPitch={(home, away) => take(applyPitch(group, home, away))}
-      onEndPartida={() => take(applyEndPartida(group))}
       onDrawVest={() => take(applyDrawVest(group))}
       onResetVests={() => take(applyResetVests(group))}
     />

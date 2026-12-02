@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyAddNames, applyClose, applyDraw, applyDrawVest, applyEndPartida, applyGoal, applyKeeper, applyMaxPlayers, applyRemovePlayer, applyRename, applyResetVests, applyTeamCount, applyRsvp, demoGroup } from "./demo.ts";
+import { applyAddNames, applyClose, applyDraw, applyDrawVest, applyGoal, applyKeeper, applyMaxPlayers, applyRemovePlayer, applyRename, applyResetVests, applyTeamCount, applyRsvp, demoGroup } from "./demo.ts";
 
 test("lista cheia recusa mais um nome", () => {
   const group = demoGroup();
@@ -109,24 +109,19 @@ test("quem já lavou o colete não sai de novo", () => {
 });
 
 test("encerrar zera a lista e guarda os gols", () => {
-  const step = applyClose(demoGroup());
+  const step = applyClose(demoGroup(), [2, 1]);
   assert.equal(step.group.match.playedOn, "2026-12-10");
   assert.equal(step.group.match.inside.length, 0);
   assert.equal(step.group.match.goals.length, 0);
   assert.equal(step.group.match.waiting.length, 10);
   assert.deepEqual(step.group.history[0]?.scorers, ["Caio", "Lena", "Caio"]);
   assert.deepEqual(step.group.history[0]?.winners, [0]);
+  assert.equal(step.group.history[0]?.teams[0]?.wins, 2);
+  assert.equal(step.group.history[0]?.teams[1]?.wins, 1);
   assert.deepEqual(
     step.group.history[0]?.teams[0]?.players.map((person) => person.name),
     ["Caio", "Lena", "Pedro", "Bia"],
   );
-});
-
-test("encerrar a partida marca o time que fez mais gols", () => {
-  const step = applyEndPartida(demoGroup());
-  assert.equal(step.group.pitch?.results[0]?.winner, 0);
-  assert.equal(step.group.pitch?.wins[0], 1);
-  assert.equal(step.group.pitch?.liveHome, 0);
 });
 
 test("gol no ranking leva a data do jogo", () => {

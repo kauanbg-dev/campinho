@@ -8,12 +8,10 @@ import {
   applyAddNames,
   applyClose,
   applyColors,
-  applyEndPartida,
   applyGoal,
   applyKeeper,
   applyLineSize,
   applyMaxPlayers,
-  applyPitch,
   applyRemoveGoal,
   applyRemovePlayer,
   applyRename,
@@ -167,10 +165,10 @@ export function GroupLive({ code }: { code: string }) {
           (current) => applyRemoveGoal(current, goalId),
         )
       }
-      onClose={() =>
+      onClose={(wins) =>
         run(
-          () => api<GroupView>(`/api/groups/${normalized}/close`, { token, body: {} }),
-          (current) => applyClose(current),
+          () => api<GroupView>(`/api/groups/${normalized}/close`, { token, body: { wins: wins ?? [] } }),
+          (current) => applyClose(current, wins),
         )
       }
       onDraw={() =>
@@ -228,18 +226,6 @@ export function GroupLive({ code }: { code: string }) {
           () =>
             api<GroupView>(`/api/groups/${normalized}/players/${playerId}`, { method: "DELETE", token }),
           (current) => applyRemovePlayer(current, playerId),
-        )
-      }
-      onPitch={(home, away) =>
-        run(
-          () => api<GroupView>(`/api/groups/${normalized}/pitch`, { token, body: { home, away } }),
-          (current) => applyPitch(current, home, away),
-        )
-      }
-      onEndPartida={() =>
-        run(
-          () => api<GroupView>(`/api/groups/${normalized}/partida`, { token, body: {} }),
-          (current) => applyEndPartida(current),
         )
       }
       onDrawVest={() => run(() => api<GroupView>(`/api/groups/${normalized}/vests`, { token, body: {} }))}

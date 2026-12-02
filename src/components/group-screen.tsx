@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   Dialog,
@@ -15,9 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { lineupSentence, splitSizes } from "@/lib/lineup";
 import { formatTally } from "@/lib/history";
-import { mostWins, teamColorName, versusLabel } from "@/lib/pitch";
+import { mostWins, teamColorName } from "@/lib/pitch";
 import { cn } from "@/lib/utils";
-import type { Draw, Goal, GroupView, PastMatch, Person, PitchResult, PitchView, RsvpStatus } from "@/lib/types";
+import type { Goal, GroupView, PastMatch, Person, RsvpStatus } from "@/lib/types";
 
 type GroupScreenProps = {
   group: GroupView;
@@ -28,7 +28,7 @@ type GroupScreenProps = {
   onJoin: (name: string) => void | Promise<void>;
   onGoal: (playerId: string) => void | Promise<void>;
   onRemoveGoal: (goalId: string) => void | Promise<void>;
-  onClose: () => void | Promise<void>;
+  onClose: (wins?: number[]) => void | Promise<void>;
   onDraw: () => void | Promise<void>;
   onLineSize: (lineSize: number) => void | Promise<void>;
   onMaxPlayers: (maxPlayers: number) => void | Promise<void>;
@@ -40,8 +40,6 @@ type GroupScreenProps = {
   onRemovePlayer: (playerId: string) => void | Promise<void>;
   onDrawVest: () => void | Promise<void>;
   onResetVests: () => void | Promise<void>;
-  onPitch: (home: number, away: number) => void | Promise<void>;
-  onEndPartida: () => void | Promise<void>;
 };
 
 function lastGoalId(goals: Goal[], playerId: string): string | null {
@@ -273,136 +271,6 @@ function HistoryList({ matches }: { matches: PastMatch[] }) {
   );
 }
 
-function PitchStrip({
-  draw,
-  pitch,
-  pending,
-  canEdit,
-  onPitch,
-  onEnd,
-}: {
-  draw: Draw;
-  pitch: PitchView;
-  pending: boolean;
-  canEdit: boolean;
-  onPitch: (home: number, away: number) => void;
-  onEnd: () => void;
-}) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const skipScroll = useRef(false);
-  const settle = useRef<number | null>(null);
-  const currentIndex = Math.max(
-    0,
-    pitch.pairs.findIndex((pair) => pair.home === pitch.home && pair.away === pitch.away),
-  );
-
-  useEffect(() => {
-    const node = scroller.current;
-    if (!node) return;
-    skipScroll.current = true;
-    node.scrollTo({ left: currentIndex * node.clientWidth, behavior: "auto" });
-    const timer = window.setTimeout(() => {
-      skipScroll.current = false;
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [currentIndex]);
-
-  function go(delta: number) {
-    const next = Math.min(pitch.pairs.length - 1, Math.max(0, currentIndex + delta));
-    const pair = pitch.pairs[next];
-    if (!pair || next === currentIndex) return;
-    onPitch(pair.home, pair.away);
-  }
-
-  function onScroll() {
-    if (skipScroll.current) return;
-    const node = scroller.current;
-    if (!node || node.clientWidth === 0) return;
-    if (settle.current) window.clearTimeout(settle.current);
-    settle.current = window.setTimeout(() => {
-      const index = Math.round(node.scrollLeft / node.clientWidth);
-      const pair = pitch.pairs[index];
-      if (!pair || (pair.home === pitch.home && pair.away === pitch.away)) return;
-      onPitch(pair.home, pair.away);
-    }, 180);
-  }
-
-  return (
-    <section className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">
-        {pitch.pairs.length > 1 ? "Passe para o lado, ou use as setas, para ver o outro confronto." : "Os dois times estão em campo."}
-      </p>
-      {pitch.pairs.length > 1 ? (
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" className="h-12 flex-1" disabled={pending || currentIndex === 0} onClick={() => go(-1)}>
-            Anterior
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-12 flex-1"
-            disabled={pending || currentIndex >= pitch.pairs.length - 1}
-            onClick={() => go(1)}
-          >
-            Próximo
-          </Button>
-        </div>
-      ) : null}
-      <div
-        ref={scroller}
-        onScroll={onScroll}
-        className="-mx-1 flex snap-x snap-mandatory overflow-x-auto pb-1"
-      >
-        {pitch.pairs.map((pair) => {
-          const home = draw.teams[pair.home];
-          const away = draw.teams[pair.away];
-          if (!home || !away) return null;
-          const live = pair.home === pitch.home && pair.away === pitch.away;
-          return (
-            <article
-              key={`${pair.home}-${pair.away}`}
-              className="w-full min-w-full shrink-0 snap-center px-1"
-            >
-              <div className="overflow-hidden rounded-2xl border border-border bg-card">
-                <p className="px-4 pt-4 text-center text-base font-medium">
-                  {versusLabel(home.color, away.color)}
-                </p>
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-5">
-                  <div className="flex flex-col items-center gap-2">
-                    <span className="size-10 rounded-full" style={{ background: home.color }} />
-                    <span className="text-sm">{teamColorName(home.color)}</span>
-                  </div>
-                  <p className="text-center text-3xl tabular-nums">
-                    {live ? pitch.liveHome : "–"}
-                    <span className="mx-1 text-lg text-muted-foreground">x</span>
-                    {live ? pitch.liveAway : "–"}
-                  </p>
-                  <div className="flex flex-col items-center gap-2">
-                    <span className="size-10 rounded-full" style={{ background: away.color }} />
-                    <span className="text-sm">{teamColorName(away.color)}</span>
-                  </div>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-      {pitch.wins.some((value) => value > 0) ? (
-        <p className="text-sm text-muted-foreground">
-          {draw.teams
-            .map((team, index) => `${teamColorName(team.color)} ${pitch.wins[index] ?? 0}`)
-            .join(" · ")}
-        </p>
-      ) : null}
-      {canEdit ? (
-        <Button type="button" className="h-12 w-full" disabled={pending} onClick={onEnd}>
-          Encerrar partida
-        </Button>
-      ) : null}
-    </section>
-  );
-}
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{children}</p>;
 }
@@ -558,13 +426,12 @@ export function GroupScreen({
   onRemovePlayer,
   onDrawVest,
   onResetVests,
-  onPitch,
-  onEndPartida,
 }: GroupScreenProps) {
   const [name, setName] = useState("");
   const [guestNames, setGuestNames] = useState("");
   const [copied, setCopied] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [dayWins, setDayWins] = useState<number[]>([]);
   const [editing, setEditing] = useState<Person | null>(null);
   const [editName, setEditName] = useState("");
   const [area, setArea] = useState<"hoje" | "antes">("hoje");
@@ -572,23 +439,25 @@ export function GroupScreen({
   const [antesTab, setAntesTab] = useState<"pessoas" | "times">("pessoas");
   const [openRank, setOpenRank] = useState<string | null>(null);
   const rankingPodiumIds = group.ranking.filter((row) => row.goals > 0).slice(0, 3).map((row) => row.id);
-  const [partidaResult, setPartidaResult] = useState<PitchResult | null>(null);
-  const resultsCount = useRef(group.pitch?.results.length ?? 0);
   const full = group.match.inside.length >= group.maxPlayers;
   const youIn = group.you ? group.match.inside.some((person) => person.id === group.you?.id) : false;
   const youOut = group.you ? group.match.out.some((person) => person.id === group.you?.id) : false;
 
-  useEffect(() => {
-    const count = group.pitch?.results.length ?? 0;
-    if (count > resultsCount.current) {
-      setPartidaResult(group.pitch?.results[count - 1] ?? null);
-    }
-    resultsCount.current = count;
-  }, [group.pitch?.results]);
-
   function openPerson(person: Person) {
     setEditing(person);
     setEditName(person.name);
+  }
+
+  function openClosing() {
+    const teams = group.draw && !group.draw.outdated ? group.draw.teams.length : 0;
+    setDayWins(Array.from({ length: teams }, () => 0));
+    setClosing(true);
+  }
+
+  function bumpWin(index: number, delta: number) {
+    setDayWins((current) =>
+      current.map((value, slot) => (slot === index ? Math.max(0, Math.min(30, value + delta)) : value)),
+    );
   }
 
   async function share() {
@@ -650,30 +519,6 @@ export function GroupScreen({
           {notice}
         </p>
       ) : null}
-
-      <Dialog open={Boolean(partidaResult)} onOpenChange={(open) => !open && setPartidaResult(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {partidaResult && group.draw
-                ? partidaResult.winner === null
-                  ? "Empate"
-                  : `${teamColorName(group.draw.teams[partidaResult.winner]?.color ?? "#1b5e34")} ganhou`
-                : "Partida"}
-            </DialogTitle>
-            <DialogDescription>
-              {partidaResult
-                ? `${partidaResult.homeGoals} a ${partidaResult.awayGoals}. O placar desta partida zerou; o dia continua.`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" onClick={() => setPartidaResult(null)}>
-              Ok
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <div>
         <h1 className="text-[1.45rem] leading-tight">{group.name}</h1>
@@ -966,16 +811,6 @@ export function GroupScreen({
           {group.draw?.outdated ? (
             <p className="text-sm text-muted-foreground">Mudou a lista. Esse sorteio ficou velho.</p>
           ) : null}
-          {group.draw && !group.draw.outdated && group.pitch ? (
-            <PitchStrip
-              draw={group.draw}
-              pitch={group.pitch}
-              pending={pending}
-              canEdit={Boolean(group.you)}
-              onPitch={(home, away) => void onPitch(home, away)}
-              onEnd={() => void onEndPartida()}
-            />
-          ) : null}
           {group.draw && !group.draw.outdated ? (
             <div className="grid gap-3">
               {group.draw.teams.map((team, index) => (
@@ -997,29 +832,75 @@ export function GroupScreen({
             <Roster title="De fora" people={group.draw.leftover} youId={group.you?.id} />
           ) : null}
           {group.you && group.draw && !group.draw.outdated ? (
-            <Dialog open={closing} onOpenChange={setClosing}>
-              <Button type="button" variant="outline" className="h-12 w-full" onClick={() => setClosing(true)}>
+            <Dialog
+              open={closing}
+              onOpenChange={(open) => {
+                if (open) openClosing();
+                else setClosing(false);
+              }}
+            >
+              <Button type="button" variant="outline" className="h-12 w-full" onClick={openClosing}>
                 Encerrar pelada de hoje
               </Button>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Encerra a pelada de hoje?</DialogTitle>
                   <DialogDescription>
-                    {(() => {
-                      const champs = mostWins(group.pitch?.wins ?? []);
-                      if (champs.length === 1 && group.draw) {
-                        const team = group.draw.teams[champs[0]!];
-                        return team
-                          ? `O ${teamColorName(team.color)} mais ganhou hoje. A lista zera e abre o próximo ${group.weekdayLabel.toLowerCase()}.`
-                          : `A lista zera e abre o próximo ${group.weekdayLabel.toLowerCase()}.`;
-                      }
-                      if (champs.length > 1) {
-                        return `Empate no dia. A lista zera e abre o próximo ${group.weekdayLabel.toLowerCase()}.`;
-                      }
-                      return `Ainda ninguém fechou uma partida. A lista zera e abre o próximo ${group.weekdayLabel.toLowerCase()}.`;
-                    })()}
+                    Diz quantas partidas cada time ganhou. A lista zera e abre o próximo{" "}
+                    {group.weekdayLabel.toLowerCase()}.
                   </DialogDescription>
                 </DialogHeader>
+                <ul className="flex flex-col gap-2">
+                  {group.draw.teams.map((team, index) => (
+                    <li
+                      key={`${team.color}-${index}`}
+                      className="flex items-center gap-2 rounded-xl border border-border bg-card px-2 py-1.5"
+                    >
+                      <span
+                        className="ml-2 size-3 shrink-0 rounded-full"
+                        style={{ background: team.color }}
+                        aria-hidden
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {teamColorName(team.color)}
+                      </span>
+                      <button
+                        type="button"
+                        className="grid size-11 place-items-center text-lg text-muted-foreground disabled:opacity-40"
+                        disabled={pending || (dayWins[index] ?? 0) <= 0}
+                        aria-label={`Tirar uma vitória do ${teamColorName(team.color)}`}
+                        onClick={() => bumpWin(index, -1)}
+                      >
+                        −
+                      </button>
+                      <span className="w-8 text-center text-lg tabular-nums">{dayWins[index] ?? 0}</span>
+                      <button
+                        type="button"
+                        className="grid size-11 place-items-center text-lg disabled:opacity-40"
+                        disabled={pending || (dayWins[index] ?? 0) >= 30}
+                        aria-label={`Somar uma vitória do ${teamColorName(team.color)}`}
+                        onClick={() => bumpWin(index, 1)}
+                      >
+                        +
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {(() => {
+                  const champs = mostWins(dayWins);
+                  if (champs.length === 1) {
+                    const team = group.draw.teams[champs[0]!];
+                    return team ? (
+                      <p className="text-sm text-muted-foreground">
+                        {teamColorName(team.color)} fica com o dia.
+                      </p>
+                    ) : null;
+                  }
+                  if (champs.length > 1 && dayWins.some((value) => value > 0)) {
+                    return <p className="text-sm text-muted-foreground">Empate no dia.</p>;
+                  }
+                  return null;
+                })()}
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setClosing(false)}>
                     Voltar
@@ -1028,7 +909,7 @@ export function GroupScreen({
                     type="button"
                     disabled={pending}
                     onClick={() => {
-                      void Promise.resolve(onClose())
+                      void Promise.resolve(onClose(dayWins))
                         .then(() => setClosing(false))
                         .catch(() => undefined);
                     }}
@@ -1050,14 +931,7 @@ export function GroupScreen({
             </p>
           ) : (
             <MatchScoreboard
-              people={
-                group.pitch && group.draw
-                  ? [
-                      ...(group.draw.teams[group.pitch.home]?.players ?? []),
-                      ...(group.draw.teams[group.pitch.away]?.players ?? []),
-                    ]
-                  : group.match.inside
-              }
+              people={group.match.inside}
               goals={group.match.goals}
               pending={pending}
               canEdit={Boolean(group.you)}
@@ -1065,11 +939,6 @@ export function GroupScreen({
               onRemove={(goalId) => void onRemoveGoal(goalId)}
             />
           )}
-          {group.pitch && group.draw ? (
-            <p className="text-sm text-muted-foreground">
-              Gols desta partida: {versusLabel(group.draw.teams[group.pitch.home]?.color ?? "#1b5e34", group.draw.teams[group.pitch.away]?.color ?? "#c45c26")}.
-            </p>
-          ) : null}
         </div>
         ) : null}
 
@@ -1172,7 +1041,7 @@ export function GroupScreen({
         {area === "antes" && antesTab === "times" ? (
         <div className="flex flex-col gap-4 pt-1">
           <p className="text-sm leading-6 text-muted-foreground">
-            Peladas que já fecharam. O time com mais gols naquele dia ganhou. Toca para ver quem jogou.
+            Peladas que já fecharam. Quem mais ganhou partidas naquele dia fica em cima. Toca para ver quem jogou.
           </p>
           {group.history.length === 0 ? (
             <p className="text-sm text-muted-foreground">Fecha o jogo em Hoje → Gols para guardar os times aqui.</p>
