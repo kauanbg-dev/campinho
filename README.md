@@ -31,7 +31,10 @@ Sem banco configurado, os dados ficam na memória deste processo: somem quando o
 
 ## GitHub e Vercel
 
-1. Neste chat do Cursor, toca em **Create repo** e cria o repositório público `kauanbg-dev/campinho`.
-2. No [dashboard da Vercel](https://vercel.com/new), importa esse repositório (framework Next.js, branch `main`).
-3. Em Storage, adiciona um Postgres (Neon no Marketplace) para a Vercel preencher `DATABASE_URL`. Sem isso a lista some a cada deploy.
-4. Deploy. As migrações rodam no `npm run build`. O endereço fica `campinho.vercel.app`, se o nome estiver livre.
+Sem `DATABASE_URL` na Vercel o app “cria” a pelada e no próximo request some: cada função serverless nasce com memória vazia. Por isso aparece “não achei”.
+
+1. No projeto na Vercel, abre **Storage** → **Create Database** → **Neon** (Postgres).
+2. Aceita o plano e deixa a Vercel ligar `DATABASE_URL` em Production (e Preview, se aparecer). Preferência: Neon em **São Paulo (gru)** — o app já aponta as funções para `gru1`.
+3. Em **Deployments**, abre o último deploy → **Redeploy** (sem cache, se tiver a opção). O `npm run build` roda as migrações.
+4. Testa de novo em `campinn.vercel.app` (ou o domínio do projeto).
+5. Depois de puxar este código no GitHub, faz um deploy novo pra edição ficar mais rápida (UI otimista + menos ida e volta no banco).

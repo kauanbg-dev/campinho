@@ -128,22 +128,113 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
   const youHash = token ? hashToken(token) : null;
   const you = players.find((player) => player.token_hash === youHash) ?? null;
 
-  const rsvpRows = await query(
-    "select player_id, status from rsvps where match_id = $1",
-    [match.id],
-  );
+  const [
+    rsvpRows,
+    goalRows,
+    presenceRows,
+    goalDateRows,
+    closedRows,
+    historyGoalRows,
+    assignmentHistory,
+    closedWinRows,
+    pastRows,
+    assignmentRows,
+    keeperRows,
+    vestRows,
+    pitchBundle,
+  ] = await Promise.all([
+    query("select player_id, status from rsvps where match_id = $1", [match.id]),
+    query(
+      `select g.id, g.player_id, p.name as player_name, g.created_at
+       from goals g
+       join players p on p.id = g.player_id
+       where g.match_id = $1
+       order by g.created_at asc`,
+      [match.id],
+    ),
+    query(
+      `select r.player_id, count(*) as n
+       from rsvps r
+       join matches m on m.id = r.match_id
+       where m.group_id = $1 and r.status = 'in'
+       group by r.player_id`,
+      [group.id],
+    ),
+    query(
+      `select g.player_id, m.played_on
+       from goals g
+       join matches m on m.id = g.match_id
+       where m.group_id = $1
+       order by m.played_on desc, g.created_at desc`,
+      [group.id],
+    ),
+    query(
+      `select id, played_on from matches where group_id = $1 and status = 'closed' order by played_on desc`,
+      [group.id],
+    ),
+    query(
+      `select m.id as match_id, m.played_on, g.player_id, p.name as player_name
+       from matches m
+       left join goals g on g.match_id = m.id
+       left join players p on p.id = g.player_id
+       where m.group_id = $1 and m.status = 'closed'
+       order by m.played_on desc, g.created_at asc`,
+      [group.id],
+    ),
+    query(
+      `select a.match_id, a.team, a.player_id, p.name
+       from assignments a
+       join matches m on m.id = a.match_id
+       join players p on p.id = a.player_id
+       where m.group_id = $1 and m.status = 'closed'
+       order by a.team asc, a.shirt asc`,
+      [group.id],
+    ),
+    query(
+      `select p.match_id, p.winner
+       from partidas p
+       join matches m on m.id = p.match_id
+       where m.group_id = $1 and m.status = 'closed'`,
+      [group.id],
+    ).catch(() => [] as Record<string, unknown>[]),
+    you
+      ? query(
+          `select count(*) as n
+           from rsvps r
+           join matches m on m.id = r.match_id
+           where r.player_id = $1 and r.status = 'in' and m.status = 'closed'`,
+          [you.id],
+        )
+      : Promise.resolve([] as Record<string, unknown>[]),
+    query(
+      "select player_id, team, shirt from assignments where match_id = $1 order by team asc, shirt asc",
+      [match.id],
+    ),
+    query("select team, shirt from keepers where match_id = $1", [match.id]),
+    query(
+      `select p.id, p.name
+       from vest_washes v
+       join players p on p.id = v.player_id
+       where v.group_id = $1
+       order by v.created_at asc`,
+      [group.id],
+    ),
+    Promise.all([
+      query("select playing_home, playing_away, pitch_started_at from matches where id = $1", [match.id]).catch(
+        () => [] as Record<string, unknown>[],
+      ),
+      query(
+        `select home_team, away_team, home_goals, away_goals, winner
+         from partidas where match_id = $1 order by created_at asc`,
+        [match.id],
+      ).catch(() => [] as Record<string, unknown>[]),
+    ]),
+  ]);
+
   const rsvps = new Map(
     rsvpRows.map((row) => [String((row as RsvpRow).player_id), String((row as RsvpRow).status)]),
   );
 
-  const goalRows = await query(
-    `select g.id, g.player_id, p.name as player_name
-     from goals g
-     join players p on p.id = g.player_id
-     where g.match_id = $1
-     order by g.created_at asc`,
-    [match.id],
-  );
   const goals: Goal[] = goalRows.map((row) => ({
     id: String(row.id),
     playerId: String(row.player_id),
@@ -164,38 +255,15 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
   out.sort(byName);
   waiting.sort(byName);
 
-  const presenceRows = await query(
-    `select r.player_id, count(*) as n
-     from rsvps r
-     join matches m on m.id = r.match_id
-     where m.group_id = $1 and r.status = 'in'
-     group by r.player_id`,
-    [group.id],
-  );
-  const goalCountRows = await query(
-    `select g.player_id, count(*) as n
-     from goals g
-     join matches m on m.id = g.match_id
-     where m.group_id = $1
-     group by g.player_id`,
-    [group.id],
-  );
-  const goalDateRows = await query(
-    `select g.player_id, m.played_on
-     from goals g
-     join matches m on m.id = g.match_id
-     where m.group_id = $1
-     order by m.played_on desc, g.created_at desc`,
-    [group.id],
-  );
   const presences = new Map(presenceRows.map((row) => [String(row.player_id), asNumber(row.n)]));
-  const goalCounts = new Map(goalCountRows.map((row) => [String(row.player_id), asNumber(row.n)]));
   const scoredOn = new Map<string, string[]>();
+  const goalCounts = new Map<string, number>();
   for (const row of goalDateRows) {
     const playerId = String(row.player_id);
     const list = scoredOn.get(playerId) ?? [];
     list.push(String(row.played_on));
     scoredOn.set(playerId, list);
+    goalCounts.set(playerId, (goalCounts.get(playerId) ?? 0) + 1);
   }
   const ranking: RankingRow[] = players
     .map((player) => ({
@@ -207,28 +275,6 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
     }))
     .sort((a, b) => b.goals - a.goals || b.presences - a.presences || a.name.localeCompare(b.name, "pt"));
 
-  const closedRows = await query(
-    `select id, played_on from matches where group_id = $1 and status = 'closed' order by played_on desc`,
-    [group.id],
-  );
-  const historyGoalRows = await query(
-    `select m.id as match_id, m.played_on, g.player_id, p.name as player_name
-     from matches m
-     left join goals g on g.match_id = m.id
-     left join players p on p.id = g.player_id
-     where m.group_id = $1 and m.status = 'closed'
-     order by m.played_on desc, g.created_at asc`,
-    [group.id],
-  );
-  const assignmentHistory = await query(
-    `select a.match_id, a.team, a.player_id, p.name
-     from assignments a
-     join matches m on m.id = a.match_id
-     join players p on p.id = a.player_id
-     where m.group_id = $1 and m.status = 'closed'
-     order by a.team asc, a.shirt asc`,
-    [group.id],
-  );
   const scorersByMatch = new Map<string, string[]>();
   const goalsByMatch = new Map<string, { playerId: string }[]>();
   for (const row of historyGoalRows) {
@@ -257,18 +303,6 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
     byTeam.set(slot, squad);
     squadsByMatch.set(matchId, byTeam);
   }
-  let closedWinRows: Record<string, unknown>[] = [];
-  try {
-    closedWinRows = await query(
-      `select p.match_id, p.winner
-       from partidas p
-       join matches m on m.id = p.match_id
-       where m.group_id = $1 and m.status = 'closed'`,
-      [group.id],
-    );
-  } catch {
-    closedWinRows = [];
-  }
   const winsByMatch = new Map<string, number[]>();
   for (const row of closedWinRows) {
     const matchId = String(row.match_id);
@@ -295,22 +329,8 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
     });
   });
 
-  const pastRows = you
-    ? await query(
-        `select count(*) as n
-         from rsvps r
-         join matches m on m.id = r.match_id
-         where r.player_id = $1 and r.status = 'in' and m.status = 'closed'`,
-        [you.id],
-      )
-    : [];
   const liberada = asNumber(pastRows[0]?.n) > 0;
 
-  const assignmentRows = await query(
-    "select player_id, team, shirt from assignments where match_id = $1 order by team asc, shirt asc",
-    [match.id],
-  );
-  const keeperRows = await query("select team, shirt from keepers where match_id = $1", [match.id]);
   const keeperByTeam = new Map(keeperRows.map((row) => [asNumber(row.team), asNumber(row.shirt)]));
   const personById = new Map(inside.map((person) => [person.id, person]));
   const squads = new Map<number, Squad>();
@@ -351,36 +371,13 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
             ),
         };
 
-  const vestRows = await query(
-    `select p.id, p.name
-     from vest_washes v
-     join players p on p.id = v.player_id
-     where v.group_id = $1
-     order by v.created_at asc`,
-    [group.id],
-  );
   const washed: Person[] = vestRows.map((row) => ({
     id: String(row.id),
     name: String(row.name),
   }));
   const vests = presentVests(inside, washed);
 
-  let pitchMeta: Record<string, unknown>[] = [];
-  let partidaRows: Record<string, unknown>[] = [];
-  try {
-    pitchMeta = await query(
-      "select playing_home, playing_away, pitch_started_at from matches where id = $1",
-      [match.id],
-    );
-    partidaRows = await query(
-      `select home_team, away_team, home_goals, away_goals, winner
-       from partidas where match_id = $1 order by created_at asc`,
-      [match.id],
-    );
-  } catch {
-    pitchMeta = [];
-    partidaRows = [];
-  }
+  const [pitchMeta, partidaRows] = pitchBundle;
   const results: PitchResult[] = partidaRows.map((row) => ({
     home: asNumber(row.home_team) - 1,
     away: asNumber(row.away_team) - 1,
@@ -389,22 +386,15 @@ async function presentGroup(query: Query, group: GroupRow, token: string | null)
     winner: row.winner == null ? null : asNumber(row.winner) - 1,
   }));
   const startedAt = pitchMeta[0]?.pitch_started_at ? String(pitchMeta[0].pitch_started_at) : "";
+  const startedMs = startedAt === "" ? null : Date.parse(startedAt);
   const liveGoalRows =
-    startedAt === ""
+    startedMs === null || Number.isNaN(startedMs)
       ? []
-      : await query(
-          "select player_id from goals where match_id = $1 and created_at >= $2 order by created_at asc",
-          [match.id, startedAt],
-        );
+      : goalRows.filter((row) => Date.parse(String(row.created_at)) >= startedMs);
   const beforeCount =
-    startedAt === ""
+    startedMs === null || Number.isNaN(startedMs)
       ? goals.length
-      : asNumber(
-          (await query("select count(*) as n from goals where match_id = $1 and created_at < $2", [
-            match.id,
-            startedAt,
-          ]))[0]?.n,
-        );
+      : goalRows.filter((row) => Date.parse(String(row.created_at)) < startedMs).length;
   let homeIndex = asNumber(pitchMeta[0]?.playing_home) - 1;
   let awayIndex = asNumber(pitchMeta[0]?.playing_away) - 1;
   if (!Number.isInteger(homeIndex) || homeIndex < 0 || !Number.isInteger(awayIndex) || awayIndex < 0) {

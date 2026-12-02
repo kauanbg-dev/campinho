@@ -26,6 +26,8 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
 };
 
+export const preferredRegion = ["gru1"];
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR" className={`${body.variable} h-full`}>
